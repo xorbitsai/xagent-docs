@@ -258,6 +258,26 @@ tar -czf memory-backup.tar.gz memory_store/
 - Check API key permissions
 - Verify BASE_URL if using custom endpoint
 
+## Community deployment telemetry
+
+<Badge color="green">Added in 0.9.1</Badge>
+
+Self-hosted Community Edition enables deployment telemetry by default for both Docker Compose and command-line installations. Deployments marked `enterprise` and deployments running `xagent-saas` have community telemetry disabled.
+
+Xagent sends one installation event after initial setup and one heartbeat per UTC day while the deployment is running. Existing configured deployments start reporting after upgrading to Xagent 0.9.1 or later. The background reporter checks for due events every 30 minutes.
+
+Xagent sends reports to `https://cloud.tobybot.ai/v1/telemetry/events`. Each report contains the event type, schema version, a random deployment ID, the Xagent version, and the event timestamp. The installation event includes the setup timestamp when available. Xagent stores the deployment ID in its database and reuses it after a restart.
+
+### Disable community telemetry
+
+For command-line installations, start or restart Xagent with telemetry disabled.
+
+```bash
+XAGENT_COMMUNITY_TELEMETRY_ENABLED=false xagent
+```
+
+For Docker Compose, set `XAGENT_COMMUNITY_TELEMETRY_ENABLED=false` in the project's `.env` before starting the stack. If it is already running, recreate the `worker` and `scheduler` services. For a deployment with Celery disabled, recreate the `backend` service to apply the setting to the web process.
+
 ## Next Steps
 
 - [Configuration guide](/deployment/configuration)
