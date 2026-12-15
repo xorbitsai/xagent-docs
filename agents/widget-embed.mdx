@@ -62,7 +62,7 @@ For a production widget agent:
 
 ## Opening the chat from your page
 
-The widget script, `widget.js`, adds a chat button and a chat panel to your page. Once it has loaded, your own page code can open that panel, and can optionally start a new conversation with a message you choose. A typical use is a button such as "Ask about pricing" that hands a prepared question to the agent.
+The widget script, `widget.js`, adds a chat button and a chat panel to your page. Once it has loaded, your own page code can open that panel, and can optionally start a new conversation with a message you choose. A typical use is a button such as "Ask about pricing" that hands a prepared question to the agent. Your page can also [close the panel and follow whether it is open](#closing-the-chat-and-checking-whether-it-is-open), and [replace the chat button with your own](#using-your-own-chat-button).
 
 ### Example
 
@@ -92,9 +92,10 @@ Use the embed snippet from the agent's widget settings for the `widget.js` tag. 
 XagentWidget.open(options)
 ```
 
-`options` is optional. It is an object with one key:
+`options` is optional. It is an object with two keys:
 
 - `message` (string, optional): the text to send as the first message of a new conversation.
+- `expanded` (boolean, optional): `true` opens the panel at its larger size, and `false` at its normal size. Without `expanded`, the panel keeps the size it last had; the first time it opens, that is the normal size, unless the embed tag sets `data-expanded="true"`. Visitors can still change the size from the chat's menu. On screens 480 pixels wide or narrower, the panel always fills the screen and `expanded` has no effect. Any value other than `true` or `false` is ignored, with a browser console warning.
 
 The call returns nothing, and it behaves as follows:
 
@@ -114,7 +115,7 @@ If `message` is given but does not meet these rules, or is not a string, the pan
 Xagent Widget: XagentWidget.open() message must be a non-empty string of at most 2000 characters; opening the chat without sending it.
 ```
 
-A call with no `message`, or with `message` set to `undefined`, only opens the panel and shows no warning. Options other than `message` are ignored and are named in a browser console warning. Passing something that is not an object also opens the panel without sending a message, with a console warning.
+A call with no `message`, or with `message` set to `undefined`, only opens the panel and shows no warning. Options other than `message` and `expanded` are ignored and are named in a browser console warning. Passing something that is not an object also opens the panel without sending a message, with a console warning.
 
 ### Repeated and overlapping calls
 
@@ -128,8 +129,67 @@ A call with no `message`, or with `message` set to `undefined`, only opens the p
 - If the page has more than one widget, the call goes to the most recently initialized one that is still on the page.
 
 <Warning>
-`message` is sent as if the visitor had typed it. Pass only text that you wrote into the page. Do not build it from URL parameters or any other input that a visitor can control. Call `open` only in response to a visitor action such as a click, and not when the page loads or from code that re-runs on every render, because every call with a message starts a new conversation and a new agent run.
+`message` is sent as if the visitor had typed it. Pass only text that you wrote into the page, or text the visitor has just typed into a control on your page, such as a search bar. Do not build it from URL parameters or any other input that someone else can set: a link to your page could then send a message in the visitor's name. Call `open` only in response to a visitor action such as a click, and not when the page loads or from code that re-runs on every render, because every call with a message starts a new conversation and a new agent run.
 </Warning>
+
+### Closing the chat and checking whether it is open
+
+```js
+XagentWidget.close()
+XagentWidget.isOpen()
+```
+
+- `XagentWidget.close()` closes the chat panel, the same way as the panel's own close button. The conversation is kept, and the panel keeps its size. If the panel is already closed, `close` does nothing. If the page has no active widget, `close` does nothing except write a warning to the browser console. It returns nothing.
+- `XagentWidget.isOpen()` returns `true` while the chat panel is open, and `false` otherwise, including when the page has no active widget.
+
+Each time the panel opens or closes, the widget sends an `xagentwidget:openchange` event to `window`. The event's `detail.open` is `true` when the panel has opened and `false` when it has closed. The event is sent however the panel changed: from the chat button, from the panel's own close button, from `open` or `close`, or because the widget was removed from the page while open.
+
+Use the event to keep your own controls in step with the panel. In the listener, read `XagentWidget.isOpen()` for the current state. `detail.open` is the state when the event was sent, and if a listener itself calls `open` or `close`, listeners after it receive the newer event first.
+
+If the page has more than one widget, every widget sends the event, while `close` and `isOpen` act on the most recently initialized widget that is still on the page, like `open`.
+
+### Using your own chat button
+
+To open the chat only from your own controls, such as a button in your header or a search bar, hide the widget's chat button by adding `data-hide-launcher="true"` to the `widget.js` tag. The attribute is read once, when the script loads. `"false"`, an empty value, or no attribute keeps the button. Any other value keeps the button and writes a warning to the browser console.
+
+While the chat button is hidden, it still appears in the corner of the page whenever the chat panel is open but cannot show its own close button, for example while the chat is loading or after an error. Visitors can then always close the panel. On wide screens, the panel stays in its usual position, leaving the space below it where that button appears.
+
+The page below has its own chat button and a search bar. The button opens and closes the chat and shows whether it is open. Pressing Enter in the search bar opens the chat with the question the visitor typed.
+
+```html
+<button id="chat-toggle">Chat with us</button>
+<input id="search" type="search" placeholder="Search or ask a question">
+
+<script
+  src="https://YOUR_XAGENT_HOST/widget.js"
+  data-widget-key="YOUR_WIDGET_KEY"
+  data-hide-launcher="true"
+></script>
+<script>
+  var toggle = document.getElementById("chat-toggle");
+  var search = document.getElementById("search");
+
+  toggle.addEventListener("click", function () {
+    if (XagentWidget.isOpen()) {
+      XagentWidget.close();
+    } else {
+      XagentWidget.open();
+    }
+  });
+
+  window.addEventListener("xagentwidget:openchange", function () {
+    toggle.textContent = XagentWidget.isOpen() ? "Close chat" : "Chat with us";
+  });
+
+  search.addEventListener("keydown", function (event) {
+    if (event.key === "Enter" && search.value.trim()) {
+      XagentWidget.open({ message: search.value });
+    }
+  });
+</script>
+```
+
+Each question sent this way starts a new conversation, as described under [Calling `XagentWidget.open`](#calling-xagentwidget-open).
 
 ## Widget vs share link
 
