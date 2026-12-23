@@ -62,7 +62,7 @@ For a production widget agent:
 
 ## Opening the chat from your page
 
-The widget script, `widget.js`, adds a chat button and a chat panel to your page. Once it has loaded, your own page code can open that panel, and can optionally start a new conversation with a message you choose. A typical use is a button such as "Ask about pricing" that hands a prepared question to the agent. Your page can also [close the panel and follow whether it is open](#closing-the-chat-and-checking-whether-it-is-open), and [replace the chat button with your own](#using-your-own-chat-button).
+The widget script, `widget.js`, adds a chat button and a chat panel to your page. Once it has loaded, your own page code can open that panel, and can optionally send a message you choose, in a new conversation or [in the current one](#continuing-the-current-conversation). A typical use is a button such as "Ask about pricing" that hands a prepared question to the agent. Your page can also [close the panel and follow whether it is open](#closing-the-chat-and-checking-whether-it-is-open), and [replace the chat button with your own](#using-your-own-chat-button).
 
 ### Example
 
@@ -92,16 +92,18 @@ Use the embed snippet from the agent's widget settings for the `widget.js` tag. 
 XagentWidget.open(options)
 ```
 
-`options` is optional. It is an object with two keys:
+`options` is optional. It is an object with three keys:
 
-- `message` (string, optional): the text to send as the first message of a new conversation.
+- `message` (string, optional): the text to send. It is sent as the first message of a new conversation, unless `continueConversation` is `true`.
 - `expanded` (boolean, optional): `true` opens the panel at its larger size, and `false` at its normal size. Without `expanded`, the panel keeps the size it last had; the first time it opens, that is the normal size, unless the embed tag sets `data-expanded="true"`. Visitors can still change the size from the chat's menu. On screens 480 pixels wide or narrower, the panel always fills the screen and `expanded` has no effect. Any value other than `true` or `false` is ignored, with a browser console warning.
+- `continueConversation` (boolean, optional): `true` adds `message` to the current conversation instead of starting a new one. It is off by default, and has no effect without a `message`. Any value other than `true` or `false` is ignored, with a browser console warning. See [Continuing the current conversation](#continuing-the-current-conversation).
 
 The call returns nothing, and it behaves as follows:
 
 - `XagentWidget.open()` opens the chat panel and sends nothing.
 - `XagentWidget.open({ message })` opens the chat panel and starts a new conversation. If a conversation is already in progress, it is left behind and the new conversation starts instead. `message` is sent as the first message of the new conversation, and the agent starts answering it.
-- Every call takes effect, including when the panel is already open. The panel does not need to be closed first. If a visitor clicks a second button while the chat is open, the panel stays open and the second message starts another new conversation. Calls that arrive close together are covered under "Repeated and overlapping calls" below.
+- `XagentWidget.open({ message, continueConversation: true })` opens the chat panel and adds the message to the current conversation. If there is none, the message starts one.
+- Every call takes effect, including when the panel is already open. The panel does not need to be closed first. If a visitor clicks a second button while the chat is open, the panel stays open and the second message starts another new conversation, unless that call sets `continueConversation`. Calls that arrive close together are covered under "Repeated and overlapping calls" below.
 
 `XagentWidget` exists only after `widget.js` has loaded, so code that runs before the script has loaded cannot call it. Calling `open` from click handlers, as in the example, avoids this. If the page has no active widget, for example because the embed tag is missing its widget key, `open` does nothing except write a warning to the browser console.
 
@@ -115,21 +117,50 @@ If `message` is given but does not meet these rules, or is not a string, the pan
 Xagent Widget: XagentWidget.open() message must be a non-empty string of at most 2000 characters; opening the chat without sending it.
 ```
 
-A call with no `message`, or with `message` set to `undefined`, only opens the panel and shows no warning. Options other than `message` and `expanded` are ignored and are named in a browser console warning. Passing something that is not an object also opens the panel without sending a message, with a console warning.
+A call with no `message`, or with `message` set to `undefined`, only opens the panel and shows no warning. Options other than `message`, `expanded` and `continueConversation` are ignored and are named in a browser console warning. Passing something that is not an object also opens the panel without sending a message, with a console warning.
+
+### Continuing the current conversation
+
+By default, every call with a message starts a new conversation. Set `continueConversation` to `true` to add the message to the current conversation instead, as if the visitor had typed it in the chat. Use it when a control on your page, such as a search bar, should also take follow-up questions.
+
+```js
+XagentWidget.open({
+  message: "And on weekends?",
+  continueConversation: true,
+});
+```
+
+- If the chat already has a conversation, the message joins it. This includes an earlier conversation that the chat restores after a page reload. If the agent has asked the visitor a question and is waiting for the answer, the message is sent as that answer.
+- If the chat has no conversation, the message starts one. After the visitor starts a new conversation in the chat, later messages join the new one.
+- If the agent is still answering, the message waits until the answer ends. Further messages wait behind it, and they are sent in order, one after each answer. The chat also processes messages received while loading in the order they arrived.
+- The widget can hold up to 20 messages from `open()` while they wait for processing. If 20 are already waiting, the widget discards the next message sent with `continueConversation: true` and writes a warning to the browser console.
+
+How waiting messages are handled depends on the widget:
+
+- **Guest widgets**, whose embed tag has `data-widget-key`, do not show the waiting messages, and the visitor cannot remove them. If the agent asks the visitor a question in the meantime, the next waiting message is sent as the answer.
+- **Widgets in Session mode**, whose embed tag has `data-encrypted-context` instead, list the waiting messages above the chat input, where the visitor can remove them.
+  - The Session list has a separate limit of 5 messages. If the list is full, the chat skips the new message, shows a notice and writes a warning to the browser console.
+  - If the agent asks a question in the meantime, the listed messages wait until it has been answered.
+  - If an answer fails or is interrupted, or a listed message cannot be sent, the list stays until the visitor chooses to send or clear it.
+  - The list needs shared task execution on the Xagent server. Without it, waiting messages are handled as in a guest widget.
+
+In both cases, reloading the page drops the messages that are still waiting. A later call with a `message` but without `continueConversation` also drops them, and starts a new conversation with its own message.
 
 ### Repeated and overlapping calls
 
+The following rules describe calls without `continueConversation`. With `continueConversation: true`, messages [wait in order](#continuing-the-current-conversation) instead of replacing each other. The same rules for `data-initial-message` and pages with more than one widget apply in both cases.
+
 - Each call with a valid message starts a new conversation. The conversation that was replaced is not stopped: if the agent was still answering in it, the answer is completed in the background. The visitor cannot return to the earlier conversation from the chat panel.
-- Each call with a valid message also starts a new agent run, which counts toward usage in the same way as a conversation the visitor starts in the panel. The widget itself does not limit how often `open` can be called.
+- With or without `continueConversation`, each agent run that starts counts toward usage just like a run the visitor starts in the panel. The widget itself does not limit how often `open` can be called.
 - If the chat has not finished loading, the message is held and sent as soon as the chat is ready. When several calls are made before that, only the last message is sent.
 - If the chat is busy, for example because an earlier call is still starting its conversation or a message the visitor typed is still being sent, the message waits for its turn. Only one message can wait. A newer call replaces the one that is waiting, so when a visitor clicks several buttons quickly, the messages in between are skipped.
 - `open` does not retry a message. If the chat cannot start the new conversation or cannot deliver the message, the message is dropped. The chat then shows the same error notice it shows when the visitor's own attempt fails in the same way, and a warning is written to the browser console.
 - Starting a new conversation discards any text the visitor typed into the chat input but did not send.
-- After `open` has been called with a valid message, that widget no longer sends the message set with its `data-initial-message` attribute. Calling `open` without a message leaves it unchanged. If the widget had already sent the `data-initial-message` text to the chat, for example because the panel opened a moment earlier or `open()` was called without a message just before, that text is not withdrawn: the chat starts a conversation with it as usual, and the message from `open` then starts a new conversation that replaces it.
+- After `open` has been called with a valid message, that widget no longer sends the message set with its `data-initial-message` attribute. Calling `open` without a message leaves it unchanged. If the widget had already sent the `data-initial-message` text to the chat, for example because the panel opened a moment earlier or `open()` was called without a message just before, that text is not withdrawn: the chat starts a conversation with it as usual, and the message from `open` then starts a new conversation that replaces it, or joins it if the call sets `continueConversation`.
 - If the page has more than one widget, the call goes to the most recently initialized one that is still on the page.
 
 <Warning>
-`message` is sent as if the visitor had typed it. Pass only text that you wrote into the page, or text the visitor has just typed into a control on your page, such as a search bar. Do not build it from URL parameters or any other input that someone else can set: a link to your page could then send a message in the visitor's name. Call `open` only in response to a visitor action such as a click, and not when the page loads or from code that re-runs on every render, because every call with a message starts a new conversation and a new agent run.
+`message` is sent as if the visitor had typed it. Pass only text that you wrote into the page, or text the visitor has just typed into a control on your page, such as a search bar. Do not build it from URL parameters or any other input that someone else can set: a link to your page could then send a message in the visitor's name. Call `open` only in response to a visitor action such as a click, and not when the page loads or from code that re-runs on every render, because repeated calls can send duplicate messages and, without `continueConversation`, start new conversations.
 </Warning>
 
 ### Closing the chat and checking whether it is open
@@ -189,7 +220,7 @@ The page below has its own chat button and a search bar. The button opens and cl
 </script>
 ```
 
-Each question sent this way starts a new conversation, as described under [Calling `XagentWidget.open`](#calling-xagentwidget-open).
+Each question sent this way starts a new conversation, as described under [Calling `XagentWidget.open`](#calling-xagentwidget-open). To keep follow-up questions in the same conversation, add [`continueConversation: true`](#continuing-the-current-conversation) to that call.
 
 ## Widget vs share link
 
